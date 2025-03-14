@@ -50,6 +50,7 @@ public abstract class Hub : IDisposable
 `Clients` — это свойство серверного хаба, которое позволяет отправлять сообщения клиентам или группам клиентов. 
 Оно предоставляет гибкие методы для таргетированной рассылки данных, чтобы сервер мог управлять тем, какие клиенты получат 
 сообщение.
+
 Основные возможности:
 1. Отправка сообщений конкретным клиентам
 - По `ConnectionId`.
@@ -152,28 +153,103 @@ public class ChatHub : Hub
 
 ## Клиентская часть(TO DO)
 
-Клиент должен подключиться к серверному хабу:
+### Инициализация подключения к серверному хабу
+
 ```javascript
-// index.ts
 const connection = new signalR.HubConnectionBuilder()
-    .withUrl("http://ваш-сервер/hubs/chat")
+    .withUrl("http://localhost:5000/hubs/chat") // URL серверного хаба
+    .configureLogging(signalR.LogLevel.Information) // Можно указать уровень логирования
+    .withAutomaticReconnect() // Автоматическое переподключение
     .build();
 ```
 
-Метод клиента, который вызывает сервер:
+### Жизненный цикл подключения
+
+Запуск соединения:
+
 ```javascript
-// Клиент подписывается на метод "ReceiveMessage"
-connection.on("ReceiveMessage", (user, message) => {
-    console.log(`${user}: ${message}`);
-    const chatDiv = document.getElementById("chat");
-    chatDiv.innerHTML += `<div>${user}: ${message}</div>`;
+async function startConnection() {
+    try {
+        await connection.start();
+        console.log("Connected to SignalR Hub");
+        await joinGroup("general_chat"); // Автоприсоединение к группе
+    } catch (err) {
+        console.error("Connection failed:", err);
+        setTimeout(startConnection, 5000); // Повторная попытка через 5 сек
+    }
+}
+
+startConnection();
+```
+
+Обработчики событий:
+Событие | Описание
+-- | --
+onclose | Срабатывает при разрыве соединения
+onreconnecting | При попытке переподключения
+onreconnected | После успешного переподключения
+
+```javascript
+connection.onclose((error) => {
+    console.log("Connection closed. Trying to reconnect...");
+    if (error) console.error("Error:", error.message);
+});
+
+connection.onreconnecting((error) => {
+    console.log("Reconnecting...");
+});
+
+connection.onreconnected((connectionId) => {
+    console.log("Reconnected with ID:", connectionId);
 });
 ```
 
-Вызов метода из хаба сервера на клиенте:
+### Взаимодействие с сервером
+
+#### Вызов серверных методов:
+
 ```javascript
-// Вызов серверного метода "SendMessage" с аргументами
-connection.invoke("SendMessage", "user123", "Привет!")
-    .then(() => console.log("Сообщение отправлено!"))
-    .catch(err => console.error("Ошибка:", err));
+// Отправка сообщения в группу
+async function sendMessage(chatId, message) {
+    try {
+        await connection.invoke("SendMessage", chatId, message);
+    } catch (err) {
+        console.error("SendMessage failed:", err);
+    }
+}
+
+// Присоединение к группе
+async function joinGroup(chatId) {
+    await connection.invoke("JoinChat", chatId);
+}
+```
+
+#### Как работает invoke():
+- Первый параметр — это имя метода, который нужно вызвать на сервере.
+- Последующие параметры — аргументы, передаваемые в серверный метод.
+- Возвращает Promise (JavaScript) или Task (C#) — результат выполнения серверного метода (если он есть).
+
+Например: 
+
+```javascript
+connection.invoke("SendMessage", "user123", "Hello!");
+````
+В данном случае клиент вызывает метод сервера `public async Task SendMessage(string user, string message)`.
+
+#### Подписка на серверные события:
+
+```javascript
+// Получение сообщений
+connection.on("ReceiveMessage", (user, message) => {
+    appendMessage(`${user}: ${message}`); // Пользовательская функция отображения
+});
+
+// Уведомления о действиях пользователей
+connection.on("UserJoined", (userId) => {
+    showNotification(`${userId} присоединился к чату`);
+});
+
+connection.on("UserLeft", (userId) => {
+    showNotification(`${userId} покинул чат`);
+});
 ```
