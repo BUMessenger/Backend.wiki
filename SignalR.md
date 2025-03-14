@@ -238,6 +238,8 @@ connection.invoke("SendMessage", "user123", "Hello!");
 
 #### Подписка на серверные события:
 
+То, что вызывает сервер:
+
 ```javascript
 // Получение сообщений
 connection.on("ReceiveMessage", (user, message) => {
